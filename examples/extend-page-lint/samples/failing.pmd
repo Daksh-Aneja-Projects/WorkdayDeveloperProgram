@@ -103,6 +103,7 @@
         "httpMethod": "GET",
         "authType": "sso",
         "url": "workers?limit=1&search=manager",
+        "exclude": "<% row.model == 'Zeta' %>",
         "failOnStatusCodes": [
           {
             "code": 400

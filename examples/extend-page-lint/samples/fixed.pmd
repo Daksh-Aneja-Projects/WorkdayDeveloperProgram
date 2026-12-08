@@ -87,6 +87,7 @@
         "httpMethod": "GET",
         "authType": "sso",
         "url": "workers",
+        "exclude": "<% models.getRows().size() == 0 %>",
         "failOnStatusCodes": [
           {
             "code": 400

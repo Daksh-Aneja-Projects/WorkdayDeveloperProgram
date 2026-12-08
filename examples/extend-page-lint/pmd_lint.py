@@ -56,6 +56,9 @@ Rules
   param-sum           a script adds a number to a query parameter; the parameter is text, so offset=2 plus 2 gives 22
   inbound-method      an inbound endpoint has httpMethod DELETE, PATCH or PUT; invoke() on it stops the script with
                       "Http method DELETE from inbound endpoint ... is not supported" and nothing is sent
+  row-scope           an outbound endpoint reads a grid's rowVariableName or indexVariableName; both exist only
+                      while the grid draws its rows, so Submit fails with "Unknown Variable found". Read the cell
+                      instead: grid.getRows()[n].childrenMap.<columnId>.value
   unknown-method      a script calls a method the script language does not have (toLowerCase, toUpperCase,
                       includes, charAt, substr, slice) or reads .length as a property; the build passes and the
                       script stops with "Unknown Function call" or "Property Error found: length". The one rule
@@ -248,8 +251,9 @@ def walk(node: Any, path: str, out: list[tuple[str, dict]], row_names: set[str])
             label = node.get("id") or node.get("columnId") or node["type"]
             path = f"{path} > {label}" if path else str(label)
             out.append((path, node))
-            if node.get("rowVariableName"):
-                row_names.add(node["rowVariableName"])
+            for key in ("rowVariableName", "indexVariableName"):
+                if node.get(key):
+                    row_names.add(node[key])
         for value in node.values():
             walk(value, path, out, row_names)
     elif isinstance(node, list):
@@ -319,6 +323,23 @@ def lint(page: dict, amd: dict | None = None) -> list[Finding]:
                 "has responseErrorDetail inside the endpoint. There it is ignored and a failed call shows only "
                 "\"A failure occurred while processing your request\". Move the block to outboundData, beside "
                 "outboundEndPoints, to show the service's own message."))
+
+    # row-scope: Bench Y1 and Y2, 8 December 2026 (forum topic 51282). A grid with rowVariableName r and
+    # indexVariableName idx showed idx in a cell (0, 1, 2). An outbound onSend that read idx stopped Submit with
+    # "Exception thrown while processing 'onSend' event of endpoint with name 'direct' ... Unknown Variable found: idx",
+    # and one that read r.employeeID with "Unknown Variable found: r.employeeID". Validate and the build passed both.
+    # g.rows[2].childrenMap.ordCol.value and g.getRows()[2].childrenMap.ordCol.value each saved 2.
+    for endpoint in outbound:
+        for script in all_scripts(endpoint):
+            loose = sorted((names_in(script) & row_names) - locals_of(script) - set(by_id) - endpoint_names)
+            if loose:
+                findings.append(Finding(
+                    "error", "row-scope", f"outbound endpoint {endpoint.get('name')}",
+                    f"reads {', '.join(loose)}, a grid's row or index variable. Those exist only while the grid draws "
+                    f"its rows; at Submit the script stops with \"Unknown Variable found: {loose[0]}\", although "
+                    "Validate and the build pass. Keep the value in a cell and read the cell here: "
+                    "grid.getRows()[n].childrenMap.<columnId>.value."))
+                break
 
     # inbound-method: two deployed edit pages, 7 December 2026. A deferred endpoint with httpMethod DELETE on the app's
     # own business object, invoked from a pageActionButton and from a fileUploader's onFileRemove: the script stopped
